@@ -1,0 +1,10 @@
+# secrets
+credentials.json
+token.json
+
+# personal config and downloaded mail
+config.yaml
+data/
+
+# binary
+/email2
