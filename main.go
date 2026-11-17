@@ -11,8 +11,6 @@ import (
 	"os/signal"
 	"sort"
 	"syscall"
-
-	"github.com/anthropics/anthropic-sdk-go/v2"
 )
 
 const usage = `uso: email2 <comando> [-config config.yaml] [flags]
@@ -71,7 +69,7 @@ func run(ctx context.Context, cmd, cfgPath string, noWait, retryFailed, wait, dr
 		return err
 	}
 	// Reads ANTHROPIC_API_KEY (or an `ant auth login` profile).
-	client := anthropic.NewClient()
+	client := newClaudeClient()
 
 	switch cmd {
 	case "auth":

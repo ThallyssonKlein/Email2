@@ -14,12 +14,13 @@ import (
 	"os/exec"
 	"sort"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"time"
 
 	"golang.org/x/oauth2"
 	"golang.org/x/oauth2/google"
+	"golang.org/x/sync/errgroup"
+	"golang.org/x/time/rate"
 	"google.golang.org/api/gmail/v1"
 	"google.golang.org/api/googleapi"
 	gopt "google.golang.org/api/option"
@@ -112,7 +113,41 @@ func trySend[T any](ch chan T, v T) {
 	}
 }
 
-func newGmail(ctx context.Context, cfg *Config) (*gmail.Service, error) {
+// Gmail API limits (https://developers.google.com/gmail/api/reference/quota):
+// 250 quota units per user per second. Each method costs a fixed number of
+// units, so the shared limiter is counted in units, not requests. We stay
+// slightly below the documented limit.
+const (
+	gmailUnitsPerSecond = 200
+	gmailBurstUnits     = 200
+
+	gmailCostMessagesList = 5
+	gmailCostMessagesGet  = 5
+	gmailCostLabelsList   = 1
+	gmailCostLabelsCreate = 5
+	gmailCostBatchModify  = 50
+
+	gmailListPageSize      = 500  // messages.list maxResults
+	gmailBatchModifyMaxIDs = 1000 // ids accepted by one messages.batchModify
+
+	// Retry policy: every attempt (including retries) passes through the limiter.
+	gmailMaxRetries     = 6
+	gmailInitialBackoff = time.Second
+	gmailMaxBackoff     = time.Minute
+	gmailCallTimeout    = 10 * time.Minute // total time for one call, retries included
+
+	// Bounds on in-flight requests, on top of the rate limiter.
+	maxConcurrentApplies = 4
+)
+
+// gmailClient wraps the Gmail service with the single rate limiter shared by
+// every goroutine that calls the API.
+type gmailClient struct {
+	svc     *gmail.Service
+	limiter *rate.Limiter
+}
+
+func newGmail(ctx context.Context, cfg *Config) (*gmailClient, error) {
 	conf, err := oauthConfig(cfg.CredentialsFile)
 	if err != nil {
 		return nil, err
@@ -125,23 +160,43 @@ func newGmail(ctx context.Context, cfg *Config) (*gmail.Service, error) {
 	if err := json.Unmarshal(b, tok); err != nil {
 		return nil, fmt.Errorf("%s inválido: %w", cfg.TokenFile, err)
 	}
-	return gmail.NewService(ctx, gopt.WithHTTPClient(conf.Client(ctx, tok)))
+	svc, err := gmail.NewService(ctx, gopt.WithHTTPClient(conf.Client(ctx, tok)))
+	if err != nil {
+		return nil, err
+	}
+	return &gmailClient{
+		svc:     svc,
+		limiter: rate.NewLimiter(rate.Limit(gmailUnitsPerSecond), gmailBurstUnits),
+	}, nil
 }
 
-// gmailRetry retries rate-limit and server errors with exponential backoff.
-func gmailRetry(ctx context.Context, fn func() error) error {
-	backoff := time.Second
+// call runs one Gmail request costing `cost` quota units. Each attempt waits
+// on the shared limiter; rate-limit and server errors are retried honoring
+// Retry-After (or exponential backoff with jitter), up to gmailMaxRetries
+// attempts and gmailCallTimeout in total.
+func (c *gmailClient) call(ctx context.Context, cost int, fn func(ctx context.Context) error) error {
+	ctx, cancel := context.WithTimeout(ctx, gmailCallTimeout)
+	defer cancel()
+	backoff := gmailInitialBackoff
 	for attempt := 0; ; attempt++ {
-		err := fn()
-		if err == nil || attempt >= 6 || !retryableGmail(err) {
+		if err := c.limiter.WaitN(ctx, cost); err != nil {
+			return fmt.Errorf("aguardando rate limit: %w", err)
+		}
+		err := fn(ctx)
+		if err == nil || attempt >= gmailMaxRetries || !retryableGmail(err) {
 			return err
 		}
-		select {
-		case <-time.After(backoff):
-		case <-ctx.Done():
-			return ctx.Err()
+		wait := jitter(backoff)
+		var gerr *googleapi.Error
+		if errors.As(err, &gerr) {
+			if ra, ok := parseRetryAfter(gerr.Header, time.Now()); ok {
+				wait = ra
+			}
 		}
-		backoff *= 2
+		if err := sleepCtx(ctx, wait); err != nil {
+			return err
+		}
+		backoff = min(backoff*2, gmailMaxBackoff)
 	}
 }
 
@@ -168,21 +223,21 @@ func retryableGmail(err error) bool {
 
 // runFetch downloads every message matching cfg.Gmail.Query that isn't on disk yet.
 func runFetch(ctx context.Context, cfg *Config, store *Store) error {
-	srv, err := newGmail(ctx, cfg)
+	gc, err := newGmail(ctx, cfg)
 	if err != nil {
 		return err
 	}
 
 	log.Printf("listando mensagens (query=%q)...", cfg.Gmail.Query)
 	var ids []string
-	call := srv.Users.Messages.List("me").MaxResults(500).IncludeSpamTrash(cfg.Gmail.IncludeSpamTrash).Fields("messages(id),nextPageToken")
+	call := gc.svc.Users.Messages.List("me").MaxResults(gmailListPageSize).IncludeSpamTrash(cfg.Gmail.IncludeSpamTrash).Fields("messages(id),nextPageToken")
 	if cfg.Gmail.Query != "" {
 		call = call.Q(cfg.Gmail.Query)
 	}
 	pageToken := ""
 	for page := 1; ; page++ {
 		var resp *gmail.ListMessagesResponse
-		err := gmailRetry(ctx, func() (err error) {
+		err := gc.call(ctx, gmailCostMessagesList, func(ctx context.Context) (err error) {
 			resp, err = call.PageToken(pageToken).Context(ctx).Do()
 			return err
 		})
@@ -212,55 +267,65 @@ func runFetch(ctx context.Context, cfg *Config, store *Store) error {
 		return nil
 	}
 
-	jobs := make(chan string)
-	var done, failed atomic.Int64
-	var wg sync.WaitGroup
-	for range cfg.Gmail.Concurrency {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			for id := range jobs {
-				var m *gmail.Message
-				err := gmailRetry(ctx, func() (err error) {
-					m, err = srv.Users.Messages.Get("me", id).Format("full").Context(ctx).Do()
-					return err
-				})
-				if err == nil {
-					err = store.SaveEmail(parseMessage(m))
-				}
-				if err != nil {
-					if ctx.Err() == nil {
-						log.Printf("  erro em %s: %v", id, err)
-					}
-					failed.Add(1)
-					continue
-				}
-				if n := done.Add(1); n%250 == 0 {
-					log.Printf("  %d/%d baixadas", n, len(missing))
-				}
+	// Each goroutine writes only to its own errs slot. Item failures are
+	// collected instead of cancelling the group: one bad message must not
+	// abort a download of thousands, and a rerun resumes from disk.
+	var done atomic.Int64
+	errs := make([]error, len(missing))
+	var g errgroup.Group
+	g.SetLimit(cfg.Gmail.Concurrency)
+	for i, id := range missing {
+		if ctx.Err() != nil {
+			break
+		}
+		g.Go(func() error {
+			var m *gmail.Message
+			err := gc.call(ctx, gmailCostMessagesGet, func(ctx context.Context) (err error) {
+				m, err = gc.svc.Users.Messages.Get("me", id).Format("full").Context(ctx).Do()
+				return err
+			})
+			if err == nil {
+				err = store.SaveEmail(parseMessage(m))
 			}
-		}()
+			if err != nil {
+				errs[i] = fmt.Errorf("mensagem %s: %w", id, err)
+				if ctx.Err() == nil {
+					log.Printf("  erro em %s: %v", id, err)
+				}
+				return nil
+			}
+			if n := done.Add(1); n%250 == 0 {
+				log.Printf("  %d/%d baixadas", n, len(missing))
+			}
+			return nil
+		})
 	}
-feed:
-	for _, id := range missing {
-		select {
-		case jobs <- id:
-		case <-ctx.Done():
-			break feed
+	_ = g.Wait() // goroutines never return an error; see above
+	failed, first := 0, error(nil)
+	for _, err := range errs {
+		if err != nil {
+			failed++
+			if first == nil {
+				first = err
+			}
 		}
 	}
-	close(jobs)
-	wg.Wait()
-	log.Printf("download concluído: %d baixadas, %d falharam (rode fetch de novo para tentar as que faltaram)", done.Load(), failed.Load())
-	return ctx.Err()
+	log.Printf("download concluído: %d baixadas, %d falharam (rode fetch de novo para tentar as que faltaram)", done.Load(), failed)
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if failed > 0 {
+		return fmt.Errorf("%d mensagens falharam; primeiro erro: %w", failed, first)
+	}
+	return nil
 }
 
 // ensureLabels creates any configured label missing in Gmail and returns
 // config label name -> Gmail label ID.
-func ensureLabels(ctx context.Context, srv *gmail.Service, cfg *Config) (map[string]string, error) {
+func ensureLabels(ctx context.Context, gc *gmailClient, cfg *Config) (map[string]string, error) {
 	var resp *gmail.ListLabelsResponse
-	err := gmailRetry(ctx, func() (err error) {
-		resp, err = srv.Users.Labels.List("me").Context(ctx).Do()
+	err := gc.call(ctx, gmailCostLabelsList, func(ctx context.Context) (err error) {
+		resp, err = gc.svc.Users.Labels.List("me").Context(ctx).Do()
 		return err
 	})
 	if err != nil {
@@ -285,8 +350,8 @@ func ensureLabels(ctx context.Context, srv *gmail.Service, cfg *Config) (map[str
 			return id, nil
 		}
 		var created *gmail.Label
-		err := gmailRetry(ctx, func() (err error) {
-			created, err = srv.Users.Labels.Create("me", &gmail.Label{
+		err := gc.call(ctx, gmailCostLabelsCreate, func(ctx context.Context) (err error) {
+			created, err = gc.svc.Users.Labels.Create("me", &gmail.Label{
 				Name:                  name,
 				LabelListVisibility:   "labelShow",
 				MessageListVisibility: "show",
@@ -364,29 +429,39 @@ func runApply(ctx context.Context, cfg *Config, store *Store, dryRun bool) error
 		return nil
 	}
 
-	srv, err := newGmail(ctx, cfg)
+	gc, err := newGmail(ctx, cfg)
 	if err != nil {
 		return err
 	}
-	labelIDs, err := ensureLabels(ctx, srv, cfg)
+	labelIDs, err := ensureLabels(ctx, gc, cfg)
 	if err != nil {
 		return err
 	}
+	// Chunks are independent batchModify calls, so they run concurrently,
+	// bounded by maxConcurrentApplies and paced by the shared limiter.
+	g, gctx := errgroup.WithContext(ctx)
+	g.SetLimit(maxConcurrentApplies)
 	for _, n := range names {
 		msgIDs := byLabel[n]
-		for start := 0; start < len(msgIDs); start += 1000 { // batchModify takes up to 1000 IDs
-			chunk := msgIDs[start:min(start+1000, len(msgIDs))]
-			err := gmailRetry(ctx, func() error {
-				return srv.Users.Messages.BatchModify("me", &gmail.BatchModifyMessagesRequest{
-					Ids:         chunk,
-					AddLabelIds: []string{labelIDs[n]},
-				}).Context(ctx).Do()
+		for start := 0; start < len(msgIDs); start += gmailBatchModifyMaxIDs {
+			chunk := msgIDs[start:min(start+gmailBatchModifyMaxIDs, len(msgIDs))]
+			g.Go(func() error {
+				err := gc.call(gctx, gmailCostBatchModify, func(ctx context.Context) error {
+					return gc.svc.Users.Messages.BatchModify("me", &gmail.BatchModifyMessagesRequest{
+						Ids:         chunk,
+						AddLabelIds: []string{labelIDs[n]},
+					}).Context(ctx).Do()
+				})
+				if err != nil {
+					return fmt.Errorf("aplicando label %q: %w", n, err)
+				}
+				log.Printf("aplicada %s em %d emails", cfg.Gmail.LabelPrefix+n, len(chunk))
+				return nil
 			})
-			if err != nil {
-				return fmt.Errorf("aplicando label %q: %w", n, err)
-			}
 		}
-		log.Printf("aplicada %s em %d emails", cfg.Gmail.LabelPrefix+n, len(msgIDs))
+	}
+	if err := g.Wait(); err != nil {
+		return err
 	}
 	for _, r := range toMark {
 		r.Applied = true

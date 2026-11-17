@@ -6,11 +6,14 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"net/http"
 	"strings"
 	"time"
 	"unicode/utf8"
 
 	"github.com/anthropics/anthropic-sdk-go/v2"
+	"github.com/anthropics/anthropic-sdk-go/v2/option"
+	"golang.org/x/time/rate"
 )
 
 // Bump when the prompt text below changes, so old results get reclassified.
@@ -18,6 +21,31 @@ const promptVersion = "v1"
 
 // Keep each batch well under the API's 256 MB request limit.
 const maxBatchBytes = 150 << 20
+
+// Anthropic API limits for the Message Batches endpoints: the lowest usage
+// tier allows 50 requests per minute (higher tiers allow more). Every HTTP
+// attempt, SDK retries included, goes through one shared limiter.
+const (
+	claudeRequestsPerMinute = 50
+	claudeBurst             = 5
+	claudeMaxRetries        = 4 // SDK retries on 429/5xx, honoring Retry-After
+	batchPollInterval       = time.Minute
+)
+
+// newClaudeClient builds the Anthropic client with its shared rate limiter.
+// Reads ANTHROPIC_API_KEY (or an `ant auth login` profile).
+func newClaudeClient() anthropic.Client {
+	limiter := rate.NewLimiter(rate.Every(time.Minute/claudeRequestsPerMinute), claudeBurst)
+	return anthropic.NewClient(
+		option.WithMaxRetries(claudeMaxRetries),
+		option.WithMiddleware(func(req *http.Request, next option.MiddlewareNext) (*http.Response, error) {
+			if err := limiter.Wait(req.Context()); err != nil {
+				return nil, fmt.Errorf("aguardando rate limit: %w", err)
+			}
+			return next(req)
+		}),
+	)
+}
 
 func systemPrompt(cfg *Config) string {
 	var b strings.Builder
@@ -236,7 +264,7 @@ func collectBatches(ctx context.Context, client *anthropic.Client, cfg *Config, 
 			return nil
 		}
 		select {
-		case <-time.After(time.Minute):
+		case <-time.After(batchPollInterval):
 		case <-ctx.Done():
 			return ctx.Err()
 		}

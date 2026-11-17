@@ -64,9 +64,12 @@ func LoadConfig(path string) (*Config, error) {
 	return cfg, nil
 }
 
+// defaultGmailConcurrency is the default number of parallel messages.get calls.
+const defaultGmailConcurrency = 10
+
 func (c *Config) applyDefaults() {
 	if c.Gmail.Concurrency <= 0 {
-		c.Gmail.Concurrency = 10
+		c.Gmail.Concurrency = defaultGmailConcurrency
 	}
 	if c.Claude.Model == "" {
 		c.Claude.Model = "claude-haiku-5-5"
