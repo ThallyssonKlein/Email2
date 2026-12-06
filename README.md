@@ -55,3 +55,7 @@ interromper o `classify`, rode `./email2 collect -wait` depois.
   recusas/JSON inválido ficam registrados e são reenviados com `classify -retry-failed`.
 - **Escopo do Gmail**: `gmail.modify` (ler e rotular; não consegue apagar emails
   permanentemente).
+
+## Licença
+
+[MIT](LICENSE)
