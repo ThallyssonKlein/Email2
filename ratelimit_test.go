@@ -15,26 +15,26 @@ func TestParseRetryAfter(t *testing.T) {
 	now := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
 	h := http.Header{}
 	if _, ok := parseRetryAfter(h, now); ok {
-		t.Fatal("header ausente não deveria ser ok")
+		t.Fatal("missing header should not be ok")
 	}
 	h.Set("Retry-After", "7")
 	if d, ok := parseRetryAfter(h, now); !ok || d != 7*time.Second {
-		t.Fatalf("segundos: %v %v", d, ok)
+		t.Fatalf("seconds: %v %v", d, ok)
 	}
 	h.Set("Retry-After", now.Add(30*time.Second).UTC().Format(http.TimeFormat))
 	if d, ok := parseRetryAfter(h, now); !ok || d != 30*time.Second {
-		t.Fatalf("data: %v %v", d, ok)
+		t.Fatalf("date: %v %v", d, ok)
 	}
 	h.Set("Retry-After", "lixo")
 	if _, ok := parseRetryAfter(h, now); ok {
-		t.Fatal("valor inválido não deveria ser ok")
+		t.Fatal("invalid value should not be ok")
 	}
 }
 
 func TestJitterRange(t *testing.T) {
 	for range 1000 {
 		if d := jitter(time.Second); d < time.Second/2 || d > time.Second {
-			t.Fatalf("jitter fora do intervalo: %v", d)
+			t.Fatalf("jitter out of range: %v", d)
 		}
 	}
 }
@@ -99,7 +99,7 @@ func TestCallRetriesConsumeLimiterBudget(t *testing.T) {
 	})
 	// 3 attempts at 50/s with burst 1 need >= ~40ms.
 	if el := time.Since(start); el < 30*time.Millisecond {
-		t.Fatalf("retries não passaram pelo limiter (levou %v)", el)
+		t.Fatalf("retries did not go through the limiter (took %v)", el)
 	}
 }
 

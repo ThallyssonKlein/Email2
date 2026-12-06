@@ -14,8 +14,8 @@ func b64(s string) string { return base64.URLEncoding.EncodeToString([]byte(s)) 
 
 func testConfig() *Config {
 	cfg := &Config{Labels: []Label{
-		{Name: "Trabalho", Description: "trabalho"},
-		{Name: "Financeiro", Description: "bancos"},
+		{Name: "Work", Description: "work"},
+		{Name: "Finance", Description: "banks"},
 	}}
 	cfg.applyDefaults()
 	if err := cfg.validate(); err != nil {
@@ -54,7 +54,7 @@ func TestDecodeBodyLatin1(t *testing.T) {
 
 func TestRequestParamsJSON(t *testing.T) {
 	cfg := testConfig()
-	e := &Email{ID: "18c0ffee", From: "banco@x.com", Subject: "Sua fatura", Body: strings.Repeat("a", 7000)}
+	e := &Email{ID: "18c0ffee", From: "bank@x.com", Subject: "Your invoice", Body: strings.Repeat("a", 7000)}
 	p := requestParams(cfg, systemPrompt(cfg), outputSchema(cfg), e)
 	b, err := json.Marshal(anthropic.MessageBatchNewParamsRequest{CustomID: e.ID, Params: p})
 	if err != nil {
@@ -72,14 +72,14 @@ func TestRequestParamsJSON(t *testing.T) {
 	}
 	sys := params["system"].([]any)[0].(map[string]any)
 	if sys["cache_control"] == nil {
-		t.Errorf("system sem cache_control")
+		t.Errorf("system without cache_control")
 	}
 	if _, ok := params["thinking"]; ok {
-		t.Errorf("thinking não deveria ser enviado")
+		t.Errorf("thinking should not be sent")
 	}
 	user := params["messages"].([]any)[0].(map[string]any)["content"].([]any)[0].(map[string]any)["text"].(string)
-	if !strings.Contains(user, "[corpo truncado]") || !strings.Contains(user, "<subject>Sua fatura</subject>") {
-		t.Errorf("prompt inesperado: %.200s", user)
+	if !strings.Contains(user, "[body truncated]") || !strings.Contains(user, "<subject>Your invoice</subject>") {
+		t.Errorf("unexpected prompt: %.200s", user)
 	}
 }
 
@@ -93,12 +93,12 @@ func msgFromJSON(t *testing.T, s string) anthropic.Message {
 }
 
 func TestParseLabels(t *testing.T) {
-	allowed := map[string]bool{"Trabalho": true, "Financeiro": true}
+	allowed := map[string]bool{"Work": true, "Finance": true}
 	m := msgFromJSON(t, `{"id":"m","type":"message","role":"assistant","model":"claude-haiku-5-5","stop_reason":"end_turn",
-		"content":[{"type":"thinking","thinking":"","signature":"s"},{"type":"text","text":"{\"labels\":[\"Financeiro\",\"Financeiro\",\"Inventada\"]}"}],
+		"content":[{"type":"thinking","thinking":"","signature":"s"},{"type":"text","text":"{\"labels\":[\"Finance\",\"Finance\",\"Invented\"]}"}],
 		"usage":{"input_tokens":10,"output_tokens":5}}`)
 	got, err := parseLabels(m, allowed)
-	if err != nil || len(got) != 1 || got[0] != "Financeiro" {
+	if err != nil || len(got) != 1 || got[0] != "Finance" {
 		t.Fatalf("got %v, %v", got, err)
 	}
 
@@ -110,28 +110,28 @@ func TestParseLabels(t *testing.T) {
 
 	refused := msgFromJSON(t, `{"stop_reason":"refusal","stop_details":{"type":"refusal","category":"cyber"},"content":[]}`)
 	if _, err := parseLabels(refused, allowed); err == nil {
-		t.Fatal("esperava erro em refusal")
+		t.Fatal("expected an error on refusal")
 	}
 }
 
 func TestVersionChangesWithLabels(t *testing.T) {
 	a := testConfig()
 	b := testConfig()
-	b.Labels[0].Description = "outra"
+	b.Labels[0].Description = "other"
 	if a.Version() == b.Version() {
-		t.Fatal("versão deveria mudar quando a descrição muda")
+		t.Fatal("version should change when a description changes")
 	}
 }
 
 func TestValidateNestedLabels(t *testing.T) {
 	for name, ok := range map[string]bool{
-		"Financeiro/Faturas": true, "A/B/C": true,
-		"/Faturas": false, "Financeiro/": false, "A//B": false, "A/ /B": false,
+		"Finance/Invoices": true, "A/B/C": true,
+		"/Invoices": false, "Finance/": false, "A//B": false, "A/ /B": false,
 	} {
 		cfg := &Config{Labels: []Label{{Name: name}}}
 		cfg.applyDefaults()
 		if err := cfg.validate(); (err == nil) != ok {
-			t.Errorf("%q: err=%v, esperava ok=%v", name, err, ok)
+			t.Errorf("%q: err=%v, expected ok=%v", name, err, ok)
 		}
 	}
 }
@@ -142,12 +142,12 @@ func TestStoreRejectsBadIDs(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := s.SaveEmail(&Email{ID: "../x"}); err == nil {
-		t.Fatal("esperava erro para id com path traversal")
+		t.Fatal("expected an error for an id with path traversal")
 	}
 	if err := s.SaveEmail(&Email{ID: "abc123"}); err != nil {
 		t.Fatal(err)
 	}
 	if !s.HasEmail("abc123") {
-		t.Fatal("email não salvo")
+		t.Fatal("email not saved")
 	}
 }

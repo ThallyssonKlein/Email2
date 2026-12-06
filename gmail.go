@@ -29,7 +29,7 @@ import (
 func oauthConfig(credsPath string) (*oauth2.Config, error) {
 	b, err := os.ReadFile(credsPath)
 	if err != nil {
-		return nil, fmt.Errorf("lendo %s (crie um OAuth client do tipo \"Desktop app\" no Google Cloud Console e baixe o JSON): %w", credsPath, err)
+		return nil, fmt.Errorf("reading %s (create an OAuth client of type \"Desktop app\" in the Google Cloud Console and download the JSON): %w", credsPath, err)
 	}
 	// gmail.modify: read messages and add labels. It cannot permanently delete mail.
 	return google.ConfigFromJSON(b, gmail.GmailModifyScope)
@@ -67,20 +67,20 @@ func runAuth(ctx context.Context, cfg *Config) error {
 		q := r.URL.Query()
 		switch {
 		case q.Get("state") != state:
-			http.Error(w, "state inválido", http.StatusBadRequest)
-			trySend(errCh, errors.New("state OAuth inválido"))
+			http.Error(w, "invalid state", http.StatusBadRequest)
+			trySend(errCh, errors.New("invalid OAuth state"))
 		case q.Get("error") != "":
-			http.Error(w, "autorização negada", http.StatusBadRequest)
-			trySend(errCh, fmt.Errorf("autorização negada: %s", q.Get("error")))
+			http.Error(w, "authorization denied", http.StatusBadRequest)
+			trySend(errCh, fmt.Errorf("authorization denied: %s", q.Get("error")))
 		default:
-			fmt.Fprintln(w, "Autorizado! Pode fechar esta aba e voltar ao terminal.")
+			fmt.Fprintln(w, "Authorized! You can close this tab and go back to the terminal.")
 			trySend(codeCh, q.Get("code"))
 		}
 	})}
 	go srv.Serve(ln)
 	defer srv.Close()
 
-	fmt.Printf("Abra esta URL no navegador para autorizar o acesso ao Gmail:\n\n%s\n\n", authURL)
+	fmt.Printf("Open this URL in your browser to authorize access to Gmail:\n\n%s\n\n", authURL)
 	_ = exec.Command("xdg-open", authURL).Start()
 
 	var code string
@@ -93,7 +93,7 @@ func runAuth(ctx context.Context, cfg *Config) error {
 	}
 	tok, err := conf.Exchange(ctx, code, oauth2.VerifierOption(verifier))
 	if err != nil {
-		return fmt.Errorf("trocando código por token: %w", err)
+		return fmt.Errorf("exchanging code for token: %w", err)
 	}
 	b, err := json.Marshal(tok)
 	if err != nil {
@@ -102,7 +102,7 @@ func runAuth(ctx context.Context, cfg *Config) error {
 	if err := os.WriteFile(cfg.TokenFile, b, 0o600); err != nil {
 		return err
 	}
-	fmt.Printf("Token salvo em %s\n", cfg.TokenFile)
+	fmt.Printf("Token saved to %s\n", cfg.TokenFile)
 	return nil
 }
 
@@ -154,11 +154,11 @@ func newGmail(ctx context.Context, cfg *Config) (*gmailClient, error) {
 	}
 	b, err := os.ReadFile(cfg.TokenFile)
 	if err != nil {
-		return nil, fmt.Errorf("lendo %s (rode `email2 auth` primeiro): %w", cfg.TokenFile, err)
+		return nil, fmt.Errorf("reading %s (run `email2 auth` first): %w", cfg.TokenFile, err)
 	}
 	tok := &oauth2.Token{}
 	if err := json.Unmarshal(b, tok); err != nil {
-		return nil, fmt.Errorf("%s inválido: %w", cfg.TokenFile, err)
+		return nil, fmt.Errorf("invalid %s: %w", cfg.TokenFile, err)
 	}
 	svc, err := gmail.NewService(ctx, gopt.WithHTTPClient(conf.Client(ctx, tok)))
 	if err != nil {
@@ -180,7 +180,7 @@ func (c *gmailClient) call(ctx context.Context, cost int, fn func(ctx context.Co
 	backoff := gmailInitialBackoff
 	for attempt := 0; ; attempt++ {
 		if err := c.limiter.WaitN(ctx, cost); err != nil {
-			return fmt.Errorf("aguardando rate limit: %w", err)
+			return fmt.Errorf("waiting for rate limit: %w", err)
 		}
 		err := fn(ctx)
 		if err == nil || attempt >= gmailMaxRetries || !retryableGmail(err) {
@@ -228,7 +228,7 @@ func runFetch(ctx context.Context, cfg *Config, store *Store) error {
 		return err
 	}
 
-	log.Printf("listando mensagens (query=%q)...", cfg.Gmail.Query)
+	log.Printf("listing messages (query=%q)...", cfg.Gmail.Query)
 	var ids []string
 	call := gc.svc.Users.Messages.List("me").MaxResults(gmailListPageSize).IncludeSpamTrash(cfg.Gmail.IncludeSpamTrash).Fields("messages(id),nextPageToken")
 	if cfg.Gmail.Query != "" {
@@ -242,13 +242,13 @@ func runFetch(ctx context.Context, cfg *Config, store *Store) error {
 			return err
 		})
 		if err != nil {
-			return fmt.Errorf("listando mensagens: %w", err)
+			return fmt.Errorf("listing messages: %w", err)
 		}
 		for _, m := range resp.Messages {
 			ids = append(ids, m.Id)
 		}
 		if page%10 == 0 {
-			log.Printf("  %d mensagens listadas", len(ids))
+			log.Printf("  %d messages listed", len(ids))
 		}
 		if resp.NextPageToken == "" {
 			break
@@ -262,7 +262,7 @@ func runFetch(ctx context.Context, cfg *Config, store *Store) error {
 			missing = append(missing, id)
 		}
 	}
-	log.Printf("%d mensagens no total, %d já baixadas, %d para baixar", len(ids), len(ids)-len(missing), len(missing))
+	log.Printf("%d messages in total, %d already downloaded, %d to download", len(ids), len(ids)-len(missing), len(missing))
 	if len(missing) == 0 {
 		return nil
 	}
@@ -288,14 +288,14 @@ func runFetch(ctx context.Context, cfg *Config, store *Store) error {
 				err = store.SaveEmail(parseMessage(m))
 			}
 			if err != nil {
-				errs[i] = fmt.Errorf("mensagem %s: %w", id, err)
+				errs[i] = fmt.Errorf("message %s: %w", id, err)
 				if ctx.Err() == nil {
-					log.Printf("  erro em %s: %v", id, err)
+					log.Printf("  error on %s: %v", id, err)
 				}
 				return nil
 			}
 			if n := done.Add(1); n%250 == 0 {
-				log.Printf("  %d/%d baixadas", n, len(missing))
+				log.Printf("  %d/%d downloaded", n, len(missing))
 			}
 			return nil
 		})
@@ -310,12 +310,12 @@ func runFetch(ctx context.Context, cfg *Config, store *Store) error {
 			}
 		}
 	}
-	log.Printf("download concluído: %d baixadas, %d falharam (rode fetch de novo para tentar as que faltaram)", done.Load(), failed)
+	log.Printf("download finished: %d downloaded, %d failed (run fetch again to retry the missing ones)", done.Load(), failed)
 	if err := ctx.Err(); err != nil {
 		return err
 	}
 	if failed > 0 {
-		return fmt.Errorf("%d mensagens falharam; primeiro erro: %w", failed, first)
+		return fmt.Errorf("%d messages failed; first error: %w", failed, first)
 	}
 	return nil
 }
@@ -329,7 +329,7 @@ func ensureLabels(ctx context.Context, gc *gmailClient, cfg *Config) (map[string
 		return err
 	})
 	if err != nil {
-		return nil, fmt.Errorf("listando labels do Gmail: %w", err)
+		return nil, fmt.Errorf("listing Gmail labels: %w", err)
 	}
 	existing := map[string]string{} // lowercase name -> id (Gmail names are case-insensitive)
 	system := map[string]bool{}
@@ -344,7 +344,7 @@ func ensureLabels(ctx context.Context, gc *gmailClient, cfg *Config) (map[string
 	}
 	ensure := func(name string) (string, error) {
 		if system[strings.ToLower(name)] {
-			return "", fmt.Errorf("label %q tem o nome de uma label de sistema do Gmail; renomeie ou use label_prefix", name)
+			return "", fmt.Errorf("label %q has the name of a Gmail system label; rename it or use label_prefix", name)
 		}
 		if id, ok := existing[strings.ToLower(name)]; ok {
 			return id, nil
@@ -359,15 +359,15 @@ func ensureLabels(ctx context.Context, gc *gmailClient, cfg *Config) (map[string
 			return err
 		})
 		if err != nil {
-			return "", fmt.Errorf("criando label %q: %w", name, err)
+			return "", fmt.Errorf("creating label %q: %w", name, err)
 		}
-		log.Printf("label criada no Gmail: %s", name)
+		log.Printf("label created in Gmail: %s", name)
 		existing[strings.ToLower(name)] = created.Id
 		return created.Id, nil
 	}
 
-	// Gmail nests labels by name: "IA/Financeiro/Faturas" only shows under
-	// IA > Financeiro if "IA" and "IA/Financeiro" exist, so create parents first.
+	// Gmail nests labels by name: "AI/Finance/Invoices" only shows under
+	// AI > Finance if "AI" and "AI/Finance" exist, so create parents first.
 	ensurePath := func(full string) (string, error) {
 		parts := strings.Split(full, "/")
 		for i := 1; i < len(parts); i++ {
@@ -412,7 +412,7 @@ func runApply(ctx context.Context, cfg *Config, store *Store, dryRun bool) error
 		toMark = append(toMark, r)
 	}
 	if len(toMark) == 0 {
-		log.Printf("nada para aplicar")
+		log.Printf("nothing to apply")
 		return nil
 	}
 	names := make([]string, 0, len(byLabel))
@@ -420,12 +420,12 @@ func runApply(ctx context.Context, cfg *Config, store *Store, dryRun bool) error
 		names = append(names, n)
 	}
 	sort.Strings(names)
-	log.Printf("%d emails classificados ainda não aplicados no Gmail:", len(toMark))
+	log.Printf("%d classified emails not yet applied in Gmail:", len(toMark))
 	for _, n := range names {
 		log.Printf("  %-30s %d", cfg.Gmail.LabelPrefix+n, len(byLabel[n]))
 	}
 	if dryRun {
-		log.Printf("dry-run: nada foi alterado no Gmail")
+		log.Printf("dry-run: nothing was changed in Gmail")
 		return nil
 	}
 
@@ -453,9 +453,9 @@ func runApply(ctx context.Context, cfg *Config, store *Store, dryRun bool) error
 					}).Context(ctx).Do()
 				})
 				if err != nil {
-					return fmt.Errorf("aplicando label %q: %w", n, err)
+					return fmt.Errorf("applying label %q: %w", n, err)
 				}
-				log.Printf("aplicada %s em %d emails", cfg.Gmail.LabelPrefix+n, len(chunk))
+				log.Printf("applied %s to %d emails", cfg.Gmail.LabelPrefix+n, len(chunk))
 				return nil
 			})
 		}

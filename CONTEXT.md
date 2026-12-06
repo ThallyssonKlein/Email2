@@ -1,62 +1,64 @@
-# Contexto do projeto (para retomar depois)
+# Project context (to resume later)
 
-Última atualização: 2026-11-09
+Last updated: 2026-12-06
 
-## Objetivo
+## Goal
 
-Workflow em Go que baixa todos os emails do Gmail, classifica cada um nas
-labels configuradas usando o **Claude Haiku 5.5** e aplica as labels no Gmail.
+A Go workflow that downloads all Gmail emails, classifies each one into the
+configured labels using **Claude Haiku 5.5** and applies the labels in Gmail.
 
-## Decisões tomadas
+## Decisions made
 
-| Tema | Decisão |
+| Topic | Decision |
 |---|---|
-| Linguagem | Go (`github.com/anthropics/anthropic-sdk-go/v2` v2.7.0) |
-| Provedor de email | Gmail API, OAuth "Desktop app", escopo `gmail.modify` (lê e rotula, não apaga) |
-| Labels por email | Várias (ou nenhuma) |
-| Execução | Message Batches API (50% mais barato, assíncrono) |
-| Modelo | `claude-haiku-5-5`, effort `low`, `max_tokens` 2048, thinking adaptativo padrão |
-| Saída | Structured outputs: JSON schema com `enum` dos nomes das labels → o modelo não inventa labels |
-| Corpo do email | `text/plain`, ou HTML convertido para texto; cortado em `max_body_chars` (6000); anexos ignorados |
-| Hierarquia | **2 níveis, sem prefixo**: `Pai/Filho` no config vira `Pai › Filho` no Gmail (`label_prefix: ""`) |
-| Labels existentes | Reaproveitadas se o nome bater (case-insensitive); a pai é criada se não existir |
-| Labels de sistema | Nunca reaproveitadas (SPAM, TRASH, INBOX…); um nome que bata com uma delas dá erro no `apply` |
+| Language | Go (`github.com/anthropics/anthropic-sdk-go/v2` v2.7.0). Everything in the repo (code, logs, CLI text, prompt, docs) is in English. |
+| Email provider | Gmail API, OAuth "Desktop app", `gmail.modify` scope (reads and labels, does not delete) |
+| Labels per email | Several (or none) |
+| Execution | Message Batches API (50% cheaper, asynchronous) |
+| Model | `claude-haiku-5-5`, effort `low`, `max_tokens` 2048, default adaptive thinking |
+| Output | Structured outputs: JSON schema with an `enum` of the label names → the model does not invent labels |
+| Email body | `text/plain`, or HTML converted to text; cut to `max_body_chars` (6000); attachments ignored |
+| Hierarchy | **2 levels, no prefix**: `Parent/Child` in the config becomes `Parent › Child` in Gmail (`label_prefix: ""`) |
+| Existing labels | Reused if the name matches (case-insensitive); the parent is created if missing |
+| System labels | Never reused (SPAM, TRASH, INBOX…); a name that matches one is an error in `apply` |
 
-## Estrutura
+## Structure
 
 ```
 main.go         CLI: auth, fetch, classify, collect, apply, run, status
-config.go       Config YAML, defaults, validação, Version() (hash da config)
-store.go        Um JSON por item em data/{emails,results,batches}/ (retomável, escrita atômica)
-mime.go         Parse da mensagem Gmail → Email (headers, corpo, latin1 → UTF-8)
-gmail.go        OAuth (loopback + PKCE), fetch concorrente com retry, ensureLabels, apply via batchModify
-classify.go     Prompt, schema, envio de batches, coleta de resultados, parseLabels
-email2_test.go  Testes unitários (MIME, JSON da requisição, parse, versão, validação de nested, store)
-config.example.yaml  Exemplo com 16 labels em 2 níveis (o config.yaml é gitignored)
+config.go       YAML config, defaults, validation, Version() (config hash)
+store.go        One JSON per item in data/{emails,results,batches}/ (resumable, atomic writes)
+mime.go         Gmail message → Email parsing (headers, body, latin1 → UTF-8)
+gmail.go        OAuth (loopback + PKCE), gmailClient (quota-unit limiter + retry with Retry-After), fetch/apply with errgroup, ensureLabels
+ratelimit.go    Retry-After, jitter, context-aware sleep
+classify.go     Prompt, schema, batch submission, result collection, parseLabels
+email2_test.go  Unit tests (MIME, request JSON, parsing, version, nested validation, store)
+ratelimit_test.go  Tests for retry/limiter behavior
+config.example.yaml  Example with 16 labels in 2 levels (config.yaml is gitignored)
 ```
 
-Fluxo: `fetch → data/emails → classify (batch) → data/results → apply → Gmail`.
+Flow: `fetch → data/emails → classify (batch) → data/results → apply → Gmail`.
 
-- **Reclassificação:** se labels, descrições, modelo, effort, instructions ou `promptVersion` mudarem, `Version()` muda e o próximo `classify` reclassifica tudo. Labels antigas no Gmail **não** são removidas.
-- **Falhas:** erros de requisição no batch → reenviados no próximo `classify`. Recusa, JSON inválido ou `max_tokens` → salvos com `error` e reenviados com `classify -retry-failed`.
+- **Reclassification:** if labels, descriptions, model, effort, instructions or `promptVersion` change, `Version()` changes and the next `classify` reclassifies everything. Old labels in Gmail are **not** removed.
+- **Failures:** request errors in a batch → resubmitted on the next `classify`. Refusal, invalid JSON or `max_tokens` → saved with `error` and resubmitted with `classify -retry-failed`.
+- **Prompt language:** the system prompt was translated to English and `promptVersion` bumped to `v2` (2026-12-06), so results from before that are stale and get reclassified on the next `classify`.
 
 ## Status
 
-- [x] Código escrito; `go vet` e `go test` passam; o binário compila (`go build -o email2 .`)
-- [x] `config.yaml` criado a partir do exemplo (2 níveis, sem prefixo)
-- [ ] **Não testado de verdade** contra o Gmail nem contra a API da Anthropic
-- [ ] Usuário precisa: criar `credentials.json` (Google Cloud → Gmail API → OAuth Desktop app), `export ANTHROPIC_API_KEY`, ajustar labels/descrições no `config.yaml`, rodar `./email2 auth`
-- [ ] Primeiro teste sugerido: `./email2 run -dry-run`, depois `./email2 apply`
-- [ ] Nada commitado no git ainda
+- [x] Code written; `go vet` and `go test` pass; the binary builds (`go build -o email2 .`)
+- [x] `config.yaml` created from the example (2 levels, no prefix)
+- [ ] **Not really tested** against Gmail or the Anthropic API
+- [ ] User needs to: create `credentials.json` (Google Cloud → Gmail API → OAuth Desktop app), `export ANTHROPIC_API_KEY`, adjust labels/descriptions in `config.yaml`, run `./email2 auth`
+- [ ] Suggested first test: `./email2 run -dry-run`, then `./email2 apply`
 
-## Ideias em aberto (oferecidas, não decididas)
+## Open ideas (offered, not decided)
 
-1. Chamada real-time de teste com 1 email para confirmar que a API aceita o schema antes do batch completo.
-2. Aplicar a label pai automaticamente quando a filha for escolhida (`Financeiro/Faturas` → também `Financeiro`).
-3. Comando `email2 labels` que lista as labels existentes no Gmail e gera um trecho de `config.yaml`.
-4. Mandar as labels atuais do email ao modelo como contexto.
-5. Pular emails que já têm alguma label do usuário.
+1. A real-time test call with 1 email to confirm the API accepts the schema before the full batch.
+2. Apply the parent label automatically when the child is chosen (`Finance/Invoices` → also `Finance`).
+3. An `email2 labels` command that lists the existing Gmail labels and generates a `config.yaml` snippet.
+4. Send the email's current labels to the model as context.
+5. Skip emails that already have some user label.
 
-## Estimativa de custo
+## Cost estimate
 
-Cerca de US$ 2–3 para ~20 mil emails (~2k tokens cada) com o desconto do batch. `./email2 status` mostra os tokens reais.
+About US$ 2–3 for ~20k emails (~2k tokens each) with the batch discount. `./email2 status` shows the real tokens.

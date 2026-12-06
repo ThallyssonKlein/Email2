@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project
 
-`email2` is a single-package Go CLI (`package main`, flat layout) that downloads all Gmail messages, classifies each one into user-defined labels with Claude Haiku 5.5 through the Message Batches API, and applies the labels in Gmail. The user communicates in Portuguese (pt-BR); the code's logs, CLI text, and docs are in Portuguese. `CONTEXT.md` holds the design decisions, status, and open ideas. Read it before proposing changes and keep it current.
+`email2` is a single-package Go CLI (`package main`, flat layout) that downloads all Gmail messages, classifies each one into user-defined labels with Claude Haiku 5.5 through the Message Batches API, and applies the labels in Gmail. The user communicates in Portuguese (pt-BR), but everything in the repo is in English: code, comments, logs, CLI text, errors, the classifier prompt, tests, and docs. Write new project text in English. `CONTEXT.md` holds the design decisions, status, and open ideas. Read it before proposing changes and keep it current.
 
 ## Commands
 
@@ -37,7 +37,7 @@ Behaviors that span files:
 - **Reclassification:** a changed `Config.Version()` makes the next `classify` redo all emails. Bump `promptVersion` when you change the prompt or schema. Old labels already in Gmail are not removed.
 - **Failure handling:** request-level batch errors are resent on the next `classify`. Refusals, invalid JSON, and `max_tokens` are saved with an `error` field and resent only with `classify -retry-failed`.
 - **Structured output:** the schema's `enum` is the configured label names, so the model cannot invent labels. Multi-label, possibly none.
-- **Nested labels:** config `Pai/Filho` becomes the Gmail label `Pai › Filho` (`label_prefix` is empty). Existing labels are reused when the name matches case-insensitively, and the parent is created if missing. System labels (SPAM, TRASH, INBOX, …) are never reused, so a config name that matches one is an error in `apply`.
+- **Nested labels:** config `Parent/Child` becomes the Gmail label `Parent › Child` (`label_prefix` is empty). Existing labels are reused when the name matches case-insensitively, and the parent is created if missing. System labels (SPAM, TRASH, INBOX, …) are never reused, so a config name that matches one is an error in `apply`.
 - **Scope:** OAuth scope is `gmail.modify`: it reads and labels but never deletes.
 
 ## Config and secrets

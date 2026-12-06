@@ -1,81 +1,81 @@
-# Copie para config.yaml e ajuste.
+# Copy to config.yaml and adjust.
 #
-# Cada email pode receber várias labels (ou nenhuma). A descrição é o que o
-# Haiku lê para decidir, então seja específico. Mudar labels, descrições ou
-# instructions faz os emails serem reclassificados no próximo `classify`.
+# Each email can get several labels (or none). The description is what Haiku
+# reads to decide, so be specific. Changing labels, descriptions or
+# instructions makes the emails be reclassified on the next `classify`.
 #
-# "Pai/Filho" vira sub-label no Gmail: Financeiro › Faturas.
-# A pai (Financeiro) é criada automaticamente se não existir e só agrupa;
-# o modelo escolhe apenas entre as labels listadas aqui. Se você já tiver
-# labels com esses nomes no Gmail, elas são reaproveitadas.
+# "Parent/Child" becomes a sub-label in Gmail: Finance › Invoices.
+# The parent (Finance) is created automatically if it does not exist and only
+# groups; the model chooses only among the labels listed here. If you already
+# have labels with these names in Gmail, they are reused.
 labels:
-  # Trabalho
-  - name: Trabalho/Reuniões
-    description: Convites, remarcações e atas de reuniões de trabalho.
-  - name: Trabalho/Projetos
-    description: Discussões, tarefas e entregas de projetos com colegas ou clientes.
-  - name: Trabalho/Ferramentas
-    description: Notificações de ferramentas de trabalho (GitHub, Jira, Slack, CI, deploys).
+  # Work
+  - name: Work/Meetings
+    description: Invitations, reschedules and minutes of work meetings.
+  - name: Work/Projects
+    description: Discussions, tasks and deliverables of projects with coworkers or clients.
+  - name: Work/Tools
+    description: Notifications from work tools (GitHub, Jira, Slack, CI, deploys).
 
-  # Financeiro
-  - name: Financeiro/Faturas
-    description: Faturas de cartão, contas de consumo, boletos a pagar.
-  - name: Financeiro/Banco
-    description: Extratos, transferências, Pix, avisos e comprovantes do banco.
-  - name: Financeiro/Investimentos
-    description: Corretoras, notas de corretagem, informes de rendimento.
-  - name: Financeiro/Impostos
-    description: Receita Federal, imposto de renda, DARF, documentos fiscais.
+  # Finance
+  - name: Finance/Invoices
+    description: Credit card statements, utility bills, payment slips to pay.
+  - name: Finance/Bank
+    description: Statements, transfers, instant payments, bank notices and receipts.
+  - name: Finance/Investments
+    description: Brokerages, brokerage notes, income reports.
+  - name: Finance/Taxes
+    description: Tax authority, income tax, tax payment slips, fiscal documents.
 
-  # Compras
-  - name: Compras/Pedidos
-    description: Confirmações de pedido e recibos de lojas.
-  - name: Compras/Entregas
-    description: Rastreio e status de entrega.
+  # Shopping
+  - name: Shopping/Orders
+    description: Order confirmations and receipts from stores.
+  - name: Shopping/Deliveries
+    description: Tracking and delivery status.
 
-  # Viagens
-  - name: Viagens/Passagens
-    description: Passagens aéreas e de ônibus, check-in, cartões de embarque.
-  - name: Viagens/Hospedagem
-    description: Reservas de hotel, Airbnb, aluguel de carro.
+  # Travel
+  - name: Travel/Tickets
+    description: Flight and bus tickets, check-in, boarding passes.
+  - name: Travel/Lodging
+    description: Hotel, Airbnb and car rental reservations.
 
-  # Conteúdo
-  - name: Conteúdo/Newsletters
-    description: Boletins e conteúdos recorrentes que eu assinei.
-  - name: Conteúdo/Promoções
-    description: Marketing, ofertas, cupons e propaganda.
+  # Content
+  - name: Content/Newsletters
+    description: Bulletins and recurring content I subscribed to.
+  - name: Content/Promotions
+    description: Marketing, offers, coupons and advertising.
 
-  # Contas e serviços
-  - name: Contas/Segurança
-    description: Login, códigos de verificação, alertas de segurança, troca de senha.
-  - name: Contas/Notificações
-    description: Outros avisos automáticos de apps e redes sociais.
+  # Accounts and services
+  - name: Accounts/Security
+    description: Logins, verification codes, security alerts, password changes.
+  - name: Accounts/Notifications
+    description: Other automatic notices from apps and social networks.
 
-  - name: Pessoal
-    description: Escritos por amigos ou família, de pessoa para pessoa.
-    # sem "/" fica no nível de cima, sem pai
+  - name: Personal
+    description: Written by friends or family, from person to person.
+    # without a "/" it stays at the top level, with no parent
 
 gmail:
-  # Mesma sintaxe da busca do Gmail. "" = todos os emails (exceto spam/lixeira).
-  # Ex.: "after:2024/01/01", "-category:promotions", "in:inbox".
+  # Same syntax as the Gmail search box. "" = all emails (except spam/trash).
+  # E.g.: "after:2024/01/01", "-category:promotions", "in:inbox".
   query: ""
   include_spam_trash: false
-  # Prefixo opcional antes de toda label (ex.: "IA/" põe tudo dentro de uma pasta IA).
+  # Optional prefix before every label (e.g. "AI/" puts everything inside an AI folder).
   label_prefix: ""
   concurrency: 10
 
 claude:
   model: claude-haiku-5-5
-  # low é suficiente para classificação e reduz custo; suba se a qualidade não bastar.
+  # low is enough for classification and lowers cost; raise it if quality is not enough.
   effort: low
   max_tokens: 2048
-  # Corpo do email é cortado neste número de caracteres antes de ir pro modelo.
-  # 0 = não cortar (mais caro em emails gigantes).
+  # The email body is cut to this number of characters before going to the model.
+  # 0 = do not cut (more expensive on huge emails).
   max_body_chars: 6000
   batch_size: 5000
-  # Opcional: contexto sobre você que ajuda a classificar.
+  # Optional: context about you that helps classification.
   # instructions: |
-  #   Sou desenvolvedor de software. Emails de @minhaempresa.com são de Trabalho.
+  #   I am a software developer. Emails from @mycompany.com are Work.
 
 data_dir: data
 credentials_file: credentials.json

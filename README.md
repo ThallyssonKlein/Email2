@@ -1,61 +1,61 @@
 # email2
 
-Baixa todos os seus emails do Gmail, classifica cada um nas labels que você
-configurou usando o **Claude Haiku 5.5** (via Message Batches API, 50% mais barato)
-e aplica as labels no Gmail. Um email pode receber várias labels ou nenhuma.
+Downloads all your Gmail emails, classifies each one into the labels you
+configured using **Claude Haiku 5.5** (through the Message Batches API, 50% cheaper)
+and applies the labels in Gmail. An email can get several labels or none.
 
 ```
-Gmail ──fetch──> data/emails/*.json ──classify (Batches)──> data/results/*.json ──apply──> labels no Gmail
+Gmail ──fetch──> data/emails/*.json ──classify (Batches)──> data/results/*.json ──apply──> labels in Gmail
 ```
 
-Cada etapa é retomável: o que já está em `data/` é pulado. Rodar de novo só
-processa os emails novos.
+Every stage is resumable: whatever is already in `data/` is skipped. Running
+again only processes the new emails.
 
 ## Setup
 
-1. **Credenciais do Google** (uma vez):
-   - No [Google Cloud Console](https://console.cloud.google.com/), crie um projeto e ative a **Gmail API**.
-   - Em *Google Auth Platform → Público-alvo*, adicione seu email como usuário de teste.
-   - Em *Clientes*, crie um OAuth client do tipo **Desktop app** e baixe o JSON como `credentials.json` na raiz do projeto.
-2. **Chave da Anthropic**: `export ANTHROPIC_API_KEY=...` (ou `ant auth login`).
-3. **Config**: `cp config.example.yaml config.yaml` e edite as labels.
-4. **Build e autorização**:
+1. **Google credentials** (once):
+   - In the [Google Cloud Console](https://console.cloud.google.com/), create a project and enable the **Gmail API**.
+   - Under *Google Auth Platform → Audience*, add your email as a test user.
+   - Under *Clients*, create an OAuth client of type **Desktop app** and download the JSON as `credentials.json` in the project root.
+2. **Anthropic key**: `export ANTHROPIC_API_KEY=...` (or `ant auth login`).
+3. **Config**: `cp config.example.yaml config.yaml` and edit the labels.
+4. **Build and authorization**:
    ```sh
    go build -o email2 .
-   ./email2 auth        # abre o navegador; salva token.json
+   ./email2 auth        # opens the browser; saves token.json
    ```
 
-## Uso
+## Usage
 
 ```sh
-./email2 run -dry-run   # baixa, classifica e mostra quantos emails iriam pra cada label
-./email2 apply          # aplica de fato no Gmail
-./email2 status         # progresso, contagem por label, tokens gastos
+./email2 run -dry-run   # downloads, classifies and shows how many emails would go to each label
+./email2 apply          # actually applies in Gmail
+./email2 status         # progress, per-label counts, tokens spent
 ```
 
-Ou etapa por etapa: `fetch`, `classify` (`-no-wait` para não esperar o batch),
+Or stage by stage: `fetch`, `classify` (`-no-wait` to not wait for the batch),
 `collect -wait`, `apply`.
 
-Batches geralmente terminam em minutos, mas podem levar até 24h. Se você
-interromper o `classify`, rode `./email2 collect -wait` depois.
+Batches usually finish in minutes, but can take up to 24h. If you interrupt
+`classify`, run `./email2 collect -wait` afterwards.
 
-## Como funciona
+## How it works
 
-- **Labels**: definidas no `config.yaml` com nome + descrição. A descrição é o
-  que o modelo lê para decidir.
-- **Saída estruturada**: a resposta é restrita por JSON schema a uma lista dos
-  nomes configurados, então o modelo não inventa labels.
-- **Reclassificação**: a config gera uma "versão" (hash de labels, descrições,
-  modelo, effort, instructions). Se você mudar algo, o próximo `classify`
-  reclassifica tudo. Labels já aplicadas no Gmail por versões antigas **não** são
-  removidas.
-- **Corpo do email**: usa a parte `text/plain` (ou o HTML convertido em texto),
-  cortado em `max_body_chars` caracteres. Anexos são ignorados.
-- **Falhas**: erros de requisição voltam para o próximo batch automaticamente;
-  recusas/JSON inválido ficam registrados e são reenviados com `classify -retry-failed`.
-- **Escopo do Gmail**: `gmail.modify` (ler e rotular; não consegue apagar emails
-  permanentemente).
+- **Labels**: defined in `config.yaml` with a name + description. The
+  description is what the model reads to decide.
+- **Structured output**: the response is constrained by a JSON schema to a list
+  of the configured names, so the model does not invent labels.
+- **Reclassification**: the config produces a "version" (hash of labels,
+  descriptions, model, effort, instructions). If you change anything, the next
+  `classify` reclassifies everything. Labels already applied in Gmail by old
+  versions are **not** removed.
+- **Email body**: uses the `text/plain` part (or the HTML converted to text),
+  cut to `max_body_chars` characters. Attachments are ignored.
+- **Failures**: request errors go back into the next batch automatically;
+  refusals/invalid JSON are recorded and resubmitted with `classify -retry-failed`.
+- **Gmail scope**: `gmail.modify` (read and label; it cannot permanently delete
+  emails).
 
-## Licença
+## License
 
 [MIT](LICENSE)

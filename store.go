@@ -73,7 +73,7 @@ func OpenStore(dir string) (*Store, error) {
 
 func (s *Store) path(kind, id string) (string, error) {
 	if !safeID.MatchString(id) {
-		return "", fmt.Errorf("id inválido: %q", id)
+		return "", fmt.Errorf("invalid id: %q", id)
 	}
 	return filepath.Join(s.dir, kind, id+".json"), nil
 }
@@ -154,7 +154,7 @@ func (s *Store) LoadEmail(id string) (*Email, error) {
 		return nil, err
 	}
 	if !ok {
-		return nil, fmt.Errorf("email %s não encontrado", id)
+		return nil, fmt.Errorf("email %s not found", id)
 	}
 	return e, nil
 }

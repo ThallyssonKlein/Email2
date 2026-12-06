@@ -13,18 +13,18 @@ import (
 	"syscall"
 )
 
-const usage = `uso: email2 <comando> [-config config.yaml] [flags]
+const usage = `usage: email2 <command> [-config config.yaml] [flags]
 
-comandos:
-  auth       autoriza o acesso ao Gmail (uma vez) e salva token.json
-  fetch      baixa todos os emails que ainda não estão em data/emails
-  classify   envia os emails não classificados para o Haiku via Message Batches
-             -no-wait       só envia; não espera os resultados
-             -retry-failed  reenvia emails cuja classificação falhou (recusa, JSON inválido)
-  collect    baixa os resultados dos batches terminados   (-wait: espera todos)
-  apply      aplica as labels no Gmail                    (-dry-run: só mostra)
-  run        fetch + classify + espera + apply
-  status     mostra o progresso`
+commands:
+  auth       authorize access to Gmail (once) and save token.json
+  fetch      download every email that is not yet in data/emails
+  classify   send unclassified emails to Haiku through Message Batches
+             -no-wait       only submit; do not wait for the results
+             -retry-failed  resubmit emails whose classification failed (refusal, invalid JSON)
+  collect    download the results of finished batches    (-wait: wait for all)
+  apply      apply the labels in Gmail                   (-dry-run: only show)
+  run        fetch + classify + wait + apply
+  status     show progress`
 
 func main() {
 	log.SetFlags(log.Ltime)
@@ -35,19 +35,19 @@ func main() {
 	cmd := os.Args[1]
 	fs := flag.NewFlagSet(cmd, flag.ExitOnError)
 	fs.Usage = func() { fmt.Fprintln(os.Stderr, usage) }
-	cfgPath := fs.String("config", "config.yaml", "arquivo de configuração")
+	cfgPath := fs.String("config", "config.yaml", "configuration file")
 	var noWait, retryFailed, wait, dryRun *bool
 	switch cmd {
 	case "classify", "run":
-		noWait = fs.Bool("no-wait", false, "não esperar os batches terminarem")
-		retryFailed = fs.Bool("retry-failed", false, "reenviar classificações que falharam")
+		noWait = fs.Bool("no-wait", false, "do not wait for the batches to finish")
+		retryFailed = fs.Bool("retry-failed", false, "resubmit classifications that failed")
 	case "collect":
-		wait = fs.Bool("wait", false, "esperar todos os batches terminarem")
+		wait = fs.Bool("wait", false, "wait for all batches to finish")
 	case "apply":
-		dryRun = fs.Bool("dry-run", false, "só mostrar o que seria aplicado")
+		dryRun = fs.Bool("dry-run", false, "only show what would be applied")
 	}
 	if cmd == "run" {
-		dryRun = fs.Bool("dry-run", false, "não aplicar as labels no Gmail no final")
+		dryRun = fs.Bool("dry-run", false, "do not apply the labels in Gmail at the end")
 	}
 	_ = fs.Parse(os.Args[2:])
 
@@ -55,7 +55,7 @@ func main() {
 	defer stop()
 
 	if err := run(ctx, cmd, *cfgPath, noWait, retryFailed, wait, dryRun); err != nil {
-		log.Fatalf("erro: %v", err)
+		log.Fatalf("error: %v", err)
 	}
 }
 
@@ -157,14 +157,14 @@ func runStatus(cfg *Config, store *Store) error {
 		}
 	}
 
-	fmt.Printf("versão da config:        %s\n", version)
-	fmt.Printf("emails baixados:         %d\n", len(emailIDs))
-	fmt.Printf("classificados:           %d (%d sem nenhuma label)\n", classified, none)
-	fmt.Printf("falharam:                %d (use classify -retry-failed)\n", failed)
-	fmt.Printf("de config antiga:        %d (serão reclassificados)\n", stale)
-	fmt.Printf("aplicados no Gmail:      %d\n", applied)
-	fmt.Printf("batches pendentes:       %d\n", pending)
-	fmt.Printf("tokens (entrada/saída):  %d / %d\n", inTok, outTok)
+	fmt.Printf("config version:          %s\n", version)
+	fmt.Printf("emails downloaded:       %d\n", len(emailIDs))
+	fmt.Printf("classified:              %d (%d with no label)\n", classified, none)
+	fmt.Printf("failed:                  %d (use classify -retry-failed)\n", failed)
+	fmt.Printf("from an old config:      %d (will be reclassified)\n", stale)
+	fmt.Printf("applied in Gmail:        %d\n", applied)
+	fmt.Printf("pending batches:         %d\n", pending)
+	fmt.Printf("tokens (input/output):   %d / %d\n", inTok, outTok)
 	names := cfg.LabelNames()
 	sort.SliceStable(names, func(i, j int) bool { return counts[names[i]] > counts[names[j]] })
 	fmt.Println("\nlabels:")
