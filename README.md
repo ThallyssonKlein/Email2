@@ -50,7 +50,7 @@ Batches usually finish in minutes, but can take up to 24h. If you interrupt
   `classify` reclassifies everything. Labels already applied in Gmail by old
   versions are **not** removed.
 - **Email body**: uses the `text/plain` part (or the HTML converted to text),
-  cut to `max_body_chars` characters. Attachments are ignored.
+  sent in full, without truncation. Attachments are ignored.
 - **Failures**: request errors go back into the next batch automatically;
   refusals/invalid JSON are recorded and resubmitted with `classify -retry-failed`.
 - **Gmail scope**: `gmail.modify` (read and label; it cannot permanently delete

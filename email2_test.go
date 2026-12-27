@@ -54,7 +54,7 @@ func TestDecodeBodyLatin1(t *testing.T) {
 
 func TestRequestParamsJSON(t *testing.T) {
 	cfg := testConfig()
-	e := &Email{ID: "18c0ffee", From: "bank@x.com", Subject: "Your invoice", Body: strings.Repeat("a", 7000)}
+	e := &Email{ID: "18c0ffee", From: "bank@x.com", Subject: "Your invoice", Body: strings.Repeat("a", 200_000) + "END-OF-BODY"}
 	p := requestParams(cfg, systemPrompt(cfg), outputSchema(cfg), e)
 	b, err := json.Marshal(anthropic.MessageBatchNewParamsRequest{CustomID: e.ID, Params: p})
 	if err != nil {
@@ -78,7 +78,7 @@ func TestRequestParamsJSON(t *testing.T) {
 		t.Errorf("thinking should not be sent")
 	}
 	user := params["messages"].([]any)[0].(map[string]any)["content"].([]any)[0].(map[string]any)["text"].(string)
-	if !strings.Contains(user, "[body truncated]") || !strings.Contains(user, "<subject>Your invoice</subject>") {
+	if !strings.Contains(user, e.Body) || !strings.Contains(user, "<subject>Your invoice</subject>") {
 		t.Errorf("unexpected prompt: %.200s", user)
 	}
 }

@@ -68,10 +68,6 @@ claude:
   model: claude-haiku-5-5
   # low is enough for classification and lowers cost; raise it if quality is not enough.
   effort: low
-  max_tokens: 2048
-  # The email body is cut to this number of characters before going to the model.
-  # 0 = do not cut (more expensive on huge emails).
-  max_body_chars: 6000
   batch_size: 5000
   # Optional: context about you that helps classification.
   # instructions: |

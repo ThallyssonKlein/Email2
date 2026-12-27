@@ -9,7 +9,6 @@ import (
 	"net/http"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/anthropics/anthropic-sdk-go/v2"
 	"github.com/anthropics/anthropic-sdk-go/v2/option"
@@ -17,7 +16,11 @@ import (
 )
 
 // Bump when the prompt text below changes, so old results get reclassified.
-const promptVersion = "v2"
+const promptVersion = "v3"
+
+// The API requires max_tokens, so send the model's maximum output (Claude Haiku
+// 5.5: 128K) to avoid cutting answers short. Only generated tokens are billed.
+const claudeMaxTokens = 128_000
 
 // Keep each batch well under the API's 256 MB request limit.
 const maxBatchBytes = 150 << 20
@@ -94,15 +97,10 @@ func outputSchema(cfg *Config) map[string]any {
 	}
 }
 
-func emailPrompt(e *Email, maxChars int) string {
+func emailPrompt(e *Email) string {
 	body := e.Body
 	if strings.TrimSpace(body) == "" {
 		body = e.Snippet
-	}
-	note := ""
-	if maxChars > 0 && utf8.RuneCountInString(body) > maxChars {
-		body = string([]rune(body)[:maxChars])
-		note = "\n[body truncated]"
 	}
 	var b strings.Builder
 	b.WriteString("<email>\n")
@@ -113,7 +111,7 @@ func emailPrompt(e *Email, maxChars int) string {
 	}
 	fmt.Fprintf(&b, "<date>%s</date>\n", e.Date)
 	fmt.Fprintf(&b, "<subject>%s</subject>\n", e.Subject)
-	fmt.Fprintf(&b, "<body>\n%s%s\n</body>\n", body, note)
+	fmt.Fprintf(&b, "<body>\n%s\n</body>\n", body)
 	b.WriteString("</email>")
 	return b.String()
 }
@@ -121,7 +119,7 @@ func emailPrompt(e *Email, maxChars int) string {
 func requestParams(cfg *Config, system string, schema map[string]any, e *Email) anthropic.MessageBatchNewParamsRequestParams {
 	return anthropic.MessageBatchNewParamsRequestParams{
 		Model:     cfg.Claude.Model,
-		MaxTokens: cfg.Claude.MaxTokens,
+		MaxTokens: claudeMaxTokens,
 		// Same system prompt on every request: cached once the prefix is long
 		// enough (many labels/descriptions); ignored otherwise.
 		System: []anthropic.TextBlockParam{{
@@ -133,7 +131,7 @@ func requestParams(cfg *Config, system string, schema map[string]any, e *Email) 
 			Format: anthropic.JSONOutputFormatParam{Schema: schema},
 		},
 		Messages: []anthropic.MessageParam{
-			anthropic.NewUserMessage(anthropic.NewTextBlock(emailPrompt(e, cfg.Claude.MaxBodyChars))),
+			anthropic.NewUserMessage(anthropic.NewTextBlock(emailPrompt(e))),
 		},
 	}
 }
@@ -205,7 +203,7 @@ func submitBatches(ctx context.Context, client *anthropic.Client, cfg *Config, s
 			return 0, err
 		}
 		p := requestParams(cfg, system, schema, e)
-		reqSize := len(system) + len(emailPrompt(e, cfg.Claude.MaxBodyChars)) + 2048
+		reqSize := len(system) + len(emailPrompt(e)) + 2048
 		if len(reqs) >= cfg.Claude.BatchSize || size+reqSize > maxBatchBytes {
 			if err := flush(); err != nil {
 				return 0, err
@@ -316,7 +314,7 @@ func parseLabels(msg anthropic.Message, allowed map[string]bool) ([]string, erro
 	case anthropic.StopReasonRefusal:
 		return nil, fmt.Errorf("refused by the model (category %q)", msg.StopDetails.Category)
 	case anthropic.StopReasonMaxTokens:
-		return nil, errors.New("max_tokens reached; increase claude.max_tokens")
+		return nil, errors.New("max_tokens reached")
 	}
 	var text strings.Builder
 	for _, block := range msg.Content {

@@ -1,6 +1,6 @@
 # Project context (to resume later)
 
-Last updated: 2026-12-06
+Last updated: 2026-12-27
 
 ## Goal
 
@@ -15,9 +15,9 @@ configured labels using **Claude Haiku 5.5** and applies the labels in Gmail.
 | Email provider | Gmail API, OAuth "Desktop app", `gmail.modify` scope (reads and labels, does not delete) |
 | Labels per email | Several (or none) |
 | Execution | Message Batches API (50% cheaper, asynchronous) |
-| Model | `claude-haiku-5-5`, effort `low`, `max_tokens` 2048, default adaptive thinking |
+| Model | `claude-haiku-5-5`, effort `low`, `max_tokens` fixed at the model maximum (128K; the API requires it, not configurable), default adaptive thinking |
 | Output | Structured outputs: JSON schema with an `enum` of the label names → the model does not invent labels |
-| Email body | `text/plain`, or HTML converted to text; cut to `max_body_chars` (6000); attachments ignored |
+| Email body | `text/plain`, or HTML converted to text; sent in full, no truncation (removed 2026-12-27); attachments ignored |
 | Hierarchy | **2 levels, no prefix**: `Parent/Child` in the config becomes `Parent › Child` in Gmail (`label_prefix: ""`) |
 | Existing labels | Reused if the name matches (case-insensitive); the parent is created if missing |
 | System labels | Never reused (SPAM, TRASH, INBOX…); a name that matches one is an error in `apply` |
@@ -47,6 +47,7 @@ Flow: `fetch → data/emails → classify (batch) → data/results → apply →
 
 - [x] Code written; `go vet` and `go test` pass; the binary builds (`go build -o email2 .`)
 - [x] `config.yaml` created from the example (2 levels, no prefix)
+- [x] Scope narrowed to Gmail's Updates category (2026-12-26): `gmail.query: "category:updates"` in `config.yaml`. The query only filters `fetch`; `classify` processes everything already in `data/emails`
 - [ ] **Not really tested** against Gmail or the Anthropic API
 - [ ] User needs to: create `credentials.json` (Google Cloud → Gmail API → OAuth Desktop app), `export ANTHROPIC_API_KEY`, adjust labels/descriptions in `config.yaml`, run `./email2 auth`
 - [ ] Suggested first test: `./email2 run -dry-run`, then `./email2 apply`

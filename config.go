@@ -28,11 +28,8 @@ type GmailConfig struct {
 }
 
 type ClaudeConfig struct {
-	Model     string `yaml:"model"`
-	Effort    string `yaml:"effort"`
-	MaxTokens int64  `yaml:"max_tokens"`
-	// Email bodies longer than this (in characters) are cut before being sent.
-	MaxBodyChars int `yaml:"max_body_chars"`
+	Model  string `yaml:"model"`
+	Effort string `yaml:"effort"`
 	// Requests per Message Batch.
 	BatchSize int `yaml:"batch_size"`
 	// Free-form context about you that helps the classifier (optional).
@@ -76,12 +73,6 @@ func (c *Config) applyDefaults() {
 	}
 	if c.Claude.Effort == "" {
 		c.Claude.Effort = "low"
-	}
-	if c.Claude.MaxTokens <= 0 {
-		c.Claude.MaxTokens = 2048
-	}
-	if c.Claude.MaxBodyChars == 0 {
-		c.Claude.MaxBodyChars = 6000
 	}
 	if c.Claude.BatchSize <= 0 {
 		c.Claude.BatchSize = 5000
@@ -154,7 +145,7 @@ func (c *Config) LabelNames() []string {
 // with a different version are considered stale and get reclassified.
 func (c *Config) Version() string {
 	h := sha256.New()
-	fmt.Fprintf(h, "%s\x00%s\x00%s\x00%d\x00%s\x00", promptVersion, c.Claude.Model, c.Claude.Effort, c.Claude.MaxBodyChars, c.Claude.Instructions)
+	fmt.Fprintf(h, "%s\x00%s\x00%s\x00%s\x00", promptVersion, c.Claude.Model, c.Claude.Effort, c.Claude.Instructions)
 	for _, l := range c.Labels {
 		fmt.Fprintf(h, "%s\x00%s\x00", l.Name, l.Description)
 	}
