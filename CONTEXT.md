@@ -18,6 +18,7 @@ configured labels using **Claude Haiku 5.5** and applies the labels in Gmail.
 | Model | `claude-haiku-5-5`, effort `low`, `max_tokens` fixed at the model maximum (128K; the API requires it, not configurable), default adaptive thinking |
 | Output | Structured outputs: JSON schema with an `enum` of the label names → the model does not invent labels |
 | Email body | `text/plain`, or HTML converted to text; sent in full, no truncation (removed 2026-12-27); attachments ignored |
+| Gmail quota | 90 units/s, burst 100 (published limit: 6,000 units per user per minute); `messages.get` with `format=full` costs 60, so `fetch` downloads about 90 emails per minute (updated 2026-12-27) |
 | Hierarchy | **2 levels, no prefix**: `Parent/Child` in the config becomes `Parent › Child` in Gmail (`label_prefix: ""`) |
 | Existing labels | Reused if the name matches (case-insensitive); the parent is created if missing |
 | System labels | Never reused (SPAM, TRASH, INBOX…); a name that matches one is an error in `apply` |

@@ -113,16 +113,17 @@ func trySend[T any](ch chan T, v T) {
 	}
 }
 
-// Gmail API limits (https://developers.google.com/gmail/api/reference/quota):
-// 250 quota units per user per second. Each method costs a fixed number of
-// units, so the shared limiter is counted in units, not requests. We stay
-// slightly below the documented limit.
+// Gmail API limits (https://developers.google.com/workspace/gmail/api/reference/quota):
+// 6,000 quota units per user per minute (100 per second). Each method costs a
+// fixed number of units, so the shared limiter is counted in units, not
+// requests. We stay slightly below the documented limit: burst plus one minute
+// of refill is 5,500 units.
 const (
-	gmailUnitsPerSecond = 200
-	gmailBurstUnits     = 200
+	gmailUnitsPerSecond = 90
+	gmailBurstUnits     = 100 // must cover the most expensive call
 
 	gmailCostMessagesList = 5
-	gmailCostMessagesGet  = 5
+	gmailCostMessagesGet  = 60 // format=full
 	gmailCostLabelsList   = 1
 	gmailCostLabelsCreate = 5
 	gmailCostBatchModify  = 50
